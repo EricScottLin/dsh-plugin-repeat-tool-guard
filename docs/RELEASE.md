@@ -85,10 +85,8 @@ The `0.0.0-stage` placeholder created by npm staged publishing is deprecated.
 ## 1.0.2 status
 
 - GitHub: commit `1bb8aa0`, release `v1.0.2` with tarball.
-- npm: `npm publish` returned `PUT 202` (staged processing). The registry may
-  take a few minutes before `1.0.2` appears and `latest` moves from `1.0.1`.
-  Verify with:
-  `npm view dsh-plugin-repeat-tool-guard dist-tags version --registry=https://registry.npmjs.org`
+- npm: `1.0.2` is live; `latest` points at `1.0.2`. Verified with a clean
+  `npm install dsh-plugin-repeat-tool-guard@1.0.2` and import.
 - Market entry limits updated in the fork branch `update-repeat-tool-guard-limits`.
   Open the PR from:
   https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/compare/main...EricScottLin:update-repeat-tool-guard-limits?expand=1
