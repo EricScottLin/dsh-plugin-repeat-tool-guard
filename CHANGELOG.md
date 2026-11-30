@@ -10,3 +10,12 @@
 - User messages clear duplicate/failure memory but do **not** reset the turn/hour budgets.
 - Per-agent isolation for subagents.
 - 10-test suite with a fake Cordis context; no runtime dependencies.
+
+## 1.0.1 — 2026-11-30
+
+- Pause the per-turn wall-clock budget while `ask_user_question` is waiting for
+  the user. A legitimate deployment turn with a 4m49s restart confirmation was
+  cancelled at 15 minutes because the approval wait counted as runaway time.
+- Raise the default `maxTurnMinutes` from 15 to 45; `0` now disables the
+  wall-clock budget entirely.
+- Add an 11th unit test covering the user-wait pause.

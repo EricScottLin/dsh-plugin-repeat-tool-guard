@@ -6,7 +6,7 @@
 npm test
 ```
 
-Result on 2026-11-25: **10/10 pass**.
+Result on 2026-11-30: **11/11 pass**.
 
 Covers:
 
@@ -19,7 +19,8 @@ Covers:
 7. per-turn `web_fetch` budget across distinct targets;
 8. hourly budget surviving a per-turn reset;
 9. wall-clock budget cancelling a turn;
-10. separate agents keeping separate budgets.
+10. time spent waiting for `ask_user_question` not counting toward the turn clock;
+11. separate agents keeping separate budgets.
 
 ## Live test — original failure shape
 

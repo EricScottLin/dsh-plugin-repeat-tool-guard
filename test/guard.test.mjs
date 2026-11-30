@@ -48,7 +48,8 @@ test('looksFailed recognises 4xx/5xx text', () => {
 test('resolveSettings applies defaults and rejects nonsense', () => {
   const settings = resolveSettings({ perTarget: '3', maxTurnMinutes: 0 })
   assert.equal(settings.perTarget, 3)
-  assert.equal(settings.maxTurnMinutes, 15)
+  assert.equal(settings.maxTurnMinutes, 0)
+  assert.equal(resolveSettings({}).maxTurnMinutes, 45)
   assert.equal(settings.maxToolCallsPerTurn, 60)
   assert.equal(settings.maxFetchesPerTurn, 30)
   assert.equal(settings.maxFetchesPerHour, 120)
@@ -127,6 +128,32 @@ test('wall-clock budget cancels a turn that runs too long', () => {
     assert.equal(blocked.kind, 'deny')
     assert.match(blocked.reason, /more than 1 minutes/)
     assert.equal(h.agent.cancelled.length, 1)
+  } finally {
+    Date.now = realNow
+  }
+})
+
+test('waiting for ask_user_question does not count toward the wall clock', async () => {
+  const realNow = Date.now
+  let now = 1_000_000
+  Date.now = () => now
+  try {
+    const h = harness({ maxTurnMinutes: 1, maxToolCallsPerTurn: 100, maxFetchesPerTurn: 100 })
+    h.call('agent/pre-step', { agent: h.agent, turn: 1, messages: [] })
+
+    assert.equal(h.call('tools/pre-execute', h.exec('ask_user_question', { question: 'x' })).kind, 'allow')
+    now += 61_000
+    await h.call('tools/post-execute', h.exec('ask_user_question', { question: 'x' }), {
+      content: [{ type: 'text', text: 'answered' }],
+    })
+
+    // 61s elapsed, but all of it was user-wait: still inside the 1-minute budget.
+    assert.equal(h.call('tools/pre-execute', h.exec('bash', { command: 'echo ok' })).kind, 'allow')
+
+    // Another 61s of real work: 61s net after subtracting the paused user-wait.
+    now += 61_000
+    const blocked = h.call('tools/pre-execute', h.exec('bash', { command: 'echo late' }))
+    assert.equal(blocked.kind, 'deny')
   } finally {
     Date.now = realNow
   }

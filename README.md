@@ -113,10 +113,10 @@ Any of these cancels the whole turn via `agent.cancel()`:
 |---|---:|---|
 | Tool calls per turn | 60 | All tools, so switching tools cannot continue |
 | `web_fetch` per turn | 30 | Switching targets cannot continue |
-| Wall-clock per turn | 15 min | Model thinking and slow commands count |
+| Wall-clock per turn | 45 min | Model thinking and slow commands count; `ask_user_question` wait is excluded; `0` disables |
 | `web_fetch` per hour | 120 | Survives turn resets for goal/scheduled runs |
 
-**User messages do not clear these budgets.** Saying “stop” clears duplicate/failure memory only; it does not hand the runaway a fresh 60-call allowance. Per-turn counters reset only on a new turn; the hourly window survives.
+**User messages do not clear these budgets.** Saying “stop” clears duplicate/failure memory only; it does not hand the runaway a fresh 60-call allowance. Per-turn counters reset only on a new turn; the hourly window survives. Time spent waiting for an `ask_user_question` answer is paused, so a human confirmation is not counted as a runaway.
 
 ### What kind of measure is this
 
@@ -137,7 +137,7 @@ It assumes the model may not cooperate, so “stop” is a mechanical condition.
 npm test
 ```
 
-**10/10 pass**: normalisation, 4xx/5xx detection, defaults, per-target cap, 404 memory, tool budget + user-message non-reset + new-turn reset, fetch budget, hourly budget, wall-clock budget, per-agent isolation.
+**11/11 pass**: normalisation, 4xx/5xx detection, defaults, per-target cap, 404 memory, tool budget + user-message non-reset + new-turn reset, fetch budget, hourly budget, wall-clock budget, user-question pause, per-agent isolation.
 
 ### Live test
 
@@ -179,7 +179,7 @@ Known limits:
     maxFailures: 2
     maxToolCallsPerTurn: 60
     maxFetchesPerTurn: 30
-    maxTurnMinutes: 15
+    maxTurnMinutes: 45
     maxFetchesPerHour: 120
 ```
 
@@ -189,7 +189,7 @@ Known limits:
 | `maxFailures` | 2 | Failures before all variants are refused |
 | `maxToolCallsPerTurn` | 60 | All tool calls per turn |
 | `maxFetchesPerTurn` | 30 | `web_fetch` calls per turn |
-| `maxTurnMinutes` | 15 | Wall-clock minutes per turn |
+| `maxTurnMinutes` | 45 | Wall-clock minutes per turn; `0` disables |
 | `maxFetchesPerHour` | 120 | `web_fetch` calls per agent per hour |
 
 ## Relationship to existing guards

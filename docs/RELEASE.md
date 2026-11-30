@@ -20,7 +20,8 @@
 ## npm
 
 Published `dsh-plugin-repeat-tool-guard@1.0.0` to the public registry on
-2026-11-27. npm's staged publishing created a `0.0.0-stage` placeholder first;
+2026-11-27; `1.0.1` (2026-11-30) pauses the wall-clock budget during
+`ask_user_question` waits and raises the default to 45 minutes. npm's staged publishing created a `0.0.0-stage` placeholder first;
 `latest` now points at `1.0.0`, and the placeholder is deprecated.
 
 ```sh

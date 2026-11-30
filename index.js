@@ -26,6 +26,8 @@
  *      `maxTurnMinutes` cancel the whole turn via `agent.cancel()`. This is the
  *      unattended safety net: it does not depend on result content, target
  *      identity, or the model cooperating.
+ *      Time spent waiting for an `ask_user_question` answer is excluded from
+ *      the turn clock; otherwise an approval wait counts as a runaway.
  *   6. Hourly fetch budget: `maxFetchesPerHour` caps a multi-turn goal/scheduled
  *      run, which a per-turn counter alone would reset every turn.
  *
@@ -40,7 +42,7 @@
  *       maxFailures: 2
  *       maxToolCallsPerTurn: 60
  *       maxFetchesPerTurn: 30
- *       maxTurnMinutes: 15
+ *       maxTurnMinutes: 45
  *       maxFetchesPerHour: 120
  */
 
@@ -105,16 +107,16 @@ export function resolveSettings(config) {
     const n = Number(value)
     return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback
   }
-  const positive = (value, fallback) => {
+  const nonNegative = (value, fallback) => {
     const n = Number(value)
-    return Number.isFinite(n) && n > 0 ? n : fallback
+    return Number.isFinite(n) && n >= 0 ? n : fallback
   }
   return {
     perTarget: int(config?.perTarget, 4),
     maxFailures: int(config?.maxFailures, 2),
     maxToolCallsPerTurn: int(config?.maxToolCallsPerTurn, 60),
     maxFetchesPerTurn: int(config?.maxFetchesPerTurn, 30),
-    maxTurnMinutes: positive(config?.maxTurnMinutes, 15),
+    maxTurnMinutes: nonNegative(config?.maxTurnMinutes, 45),
     maxFetchesPerHour: int(config?.maxFetchesPerHour, 120),
   }
 }
@@ -136,8 +138,9 @@ export function apply(ctx, config) {
         targets: new Map(),
         last: '',
         lastCount: 0,
-        turn: { number: undefined, startedAt: now, toolCalls: 0, fetches: 0 },
+        turn: { number: undefined, startedAt: now, toolCalls: 0, fetches: 0, pausedMs: 0 },
         window: { startedAt: now, fetches: 0 },
+        userWait: null,
       }
       state.set(agent, entry)
     }
@@ -175,7 +178,7 @@ export function apply(ctx, config) {
 
     // 5. Turn budgets apply to every tool, not just web_fetch: a runaway can
     //    switch to bash/curl, read, or another tool to keep making calls.
-    if (now - entry.turn.startedAt > maxTurnMinutes * 60 * 1000) {
+    if (maxTurnMinutes > 0 && now - entry.turn.startedAt - entry.turn.pausedMs > maxTurnMinutes * 60 * 1000) {
       return budgetDeny(
         agent,
         `repeat-tool-guard: this turn has been running for more than ${maxTurnMinutes} minutes `
@@ -189,6 +192,11 @@ export function apply(ctx, config) {
         `repeat-tool-guard: this turn has made ${entry.turn.toolCalls} tool calls `
         + `(limit ${maxToolCallsPerTurn}); refusing ${exec.name} and ending the turn.`,
       )
+    }
+
+    if (exec.name === 'ask_user_question') {
+      entry.userWait = { callId: exec.callId, startedAt: now }
+      return next()
     }
 
     if (exec.name !== 'web_fetch') return next()
@@ -258,6 +266,13 @@ export function apply(ctx, config) {
 
   // Record failures after the fact so the next call can refuse the target.
   ctx.on('tools/post-execute', async (exec, result, next) => {
+    if (exec.name === 'ask_user_question' && exec.agent !== undefined) {
+      const entry = stateOf(exec.agent)
+      if (entry.userWait?.callId === exec.callId) {
+        entry.turn.pausedMs += Math.max(0, Date.now() - entry.userWait.startedAt)
+        entry.userWait = null
+      }
+    }
     if (exec.name === 'web_fetch' && exec.agent !== undefined && looksFailed(result)) {
       const target = normaliseTarget(exec.arguments?.url)
       if (target !== '') {
@@ -275,7 +290,7 @@ export function apply(ctx, config) {
     // A new turn gets fresh per-turn counters; the hourly window deliberately
     // survives, so a goal/scheduled run cannot reset its own budget each round.
     if (typeof turn === 'number' && entry.turn.number !== turn) {
-      entry.turn = { number: turn, startedAt: Date.now(), toolCalls: 0, fetches: 0 }
+      entry.turn = { number: turn, startedAt: Date.now(), toolCalls: 0, fetches: 0, pausedMs: 0 }
     }
     // A user message is new intent for duplicate/failure memory, but it must
     // NOT hand a runaway a fresh turn/hour budget: saying "stop" would otherwise
