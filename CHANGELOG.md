@@ -19,3 +19,17 @@
 - Raise the default `maxTurnMinutes` from 15 to 45; `0` now disables the
   wall-clock budget entirely.
 - Add an 11th unit test covering the user-wait pause.
+
+## 1.0.2 — 2026-11-30
+
+- Pause the turn clock for `wait_agent`, `job_output` and `approval/request`
+  waits, in addition to `ask_user_question`.
+- Preserve queued user input when a budget cancels a turn:
+  `agent.cancel(..., { keepInbox: true })`.
+- Reset per-target counts on a new turn (failure memory survives), matching
+  the documented per-turn semantics.
+- Raise the default `maxToolCallsPerTurn` from 60 to 100; long deployment turns
+  with 75–150 distinct calls no longer trip the generic cap.
+- Explain in the cancellation text that a legitimate long task can raise
+  `maxTurnMinutes` or set it to 0.
+- Add three tests: approval pause, per-turn target reset, and `keepInbox`.

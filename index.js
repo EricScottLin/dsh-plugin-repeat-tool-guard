@@ -40,7 +40,7 @@
  *     config:
  *       perTarget: 4
  *       maxFailures: 2
- *       maxToolCallsPerTurn: 60
+ *       maxToolCallsPerTurn: 100
  *       maxFetchesPerTurn: 30
  *       maxTurnMinutes: 45
  *       maxFetchesPerHour: 120
@@ -56,6 +56,9 @@ const SUFFIX_SEGMENTS = new Set([
 const STOP_BEFORE_SOFT = new Set(['md5', 'sig', 'asc', 'gpg', 'sha1', 'sha256', 'sha512'])
 
 const HOUR_MS = 60 * 60 * 1000
+
+/** Tools whose execution time is waiting for a human/teammate, not a loop. */
+const PAUSE_TOOLS = new Set(['ask_user_question', 'wait_agent', 'job_output'])
 
 /**
  * Collapse a fetch target onto the resource it is trying to reach.
@@ -114,7 +117,7 @@ export function resolveSettings(config) {
   return {
     perTarget: int(config?.perTarget, 4),
     maxFailures: int(config?.maxFailures, 2),
-    maxToolCallsPerTurn: int(config?.maxToolCallsPerTurn, 60),
+    maxToolCallsPerTurn: int(config?.maxToolCallsPerTurn, 100),
     maxFetchesPerTurn: int(config?.maxFetchesPerTurn, 30),
     maxTurnMinutes: nonNegative(config?.maxTurnMinutes, 45),
     maxFetchesPerHour: int(config?.maxFetchesPerHour, 120),
@@ -140,7 +143,7 @@ export function apply(ctx, config) {
         lastCount: 0,
         turn: { number: undefined, startedAt: now, toolCalls: 0, fetches: 0, pausedMs: 0 },
         window: { startedAt: now, fetches: 0 },
-        userWait: null,
+        pauseWait: null,
       }
       state.set(agent, entry)
     }
@@ -151,7 +154,7 @@ export function apply(ctx, config) {
 
   const cancelTurn = (agent, reason) => {
     try {
-      agent?.cancel?.({ kind: 'hook', reason })
+      agent?.cancel?.({ kind: 'hook', reason }, { keepInbox: true })
     } catch {
       // Cancellation is best-effort; the deny below still blocks this call.
     }
@@ -182,7 +185,8 @@ export function apply(ctx, config) {
       return budgetDeny(
         agent,
         `repeat-tool-guard: this turn has been running for more than ${maxTurnMinutes} minutes `
-        + `(${entry.turn.toolCalls} tool calls so far); refusing ${exec.name} and ending the turn.`,
+        + `(${entry.turn.toolCalls} tool calls so far); refusing ${exec.name} and ending the turn. `
+        + 'If this was a legitimate long task, raise maxTurnMinutes or set it to 0.' 
       )
     }
     entry.turn.toolCalls += 1
@@ -194,8 +198,8 @@ export function apply(ctx, config) {
       )
     }
 
-    if (exec.name === 'ask_user_question') {
-      entry.userWait = { callId: exec.callId, startedAt: now }
+    if (PAUSE_TOOLS.has(exec.name)) {
+      entry.pauseWait = { callId: exec.callId, startedAt: now }
       return next()
     }
 
@@ -264,13 +268,25 @@ export function apply(ctx, config) {
     return next()
   }, { prepend: true })
 
+  // Pause the turn clock while an approval prompt is waiting for a human.
+  ctx.on('approval/request', async (req, next) => {
+    if (req?.agent === undefined) return next()
+    const entry = stateOf(req.agent)
+    const started = Date.now()
+    try {
+      return await next()
+    } finally {
+      entry.turn.pausedMs += Math.max(0, Date.now() - started)
+    }
+  }, { prepend: true })
+
   // Record failures after the fact so the next call can refuse the target.
   ctx.on('tools/post-execute', async (exec, result, next) => {
-    if (exec.name === 'ask_user_question' && exec.agent !== undefined) {
+    if (PAUSE_TOOLS.has(exec.name) && exec.agent !== undefined) {
       const entry = stateOf(exec.agent)
-      if (entry.userWait?.callId === exec.callId) {
-        entry.turn.pausedMs += Math.max(0, Date.now() - entry.userWait.startedAt)
-        entry.userWait = null
+      if (entry.pauseWait?.callId === exec.callId) {
+        entry.turn.pausedMs += Math.max(0, Date.now() - entry.pauseWait.startedAt)
+        entry.pauseWait = null
       }
     }
     if (exec.name === 'web_fetch' && exec.agent !== undefined && looksFailed(result)) {
@@ -291,6 +307,12 @@ export function apply(ctx, config) {
     // survives, so a goal/scheduled run cannot reset its own budget each round.
     if (typeof turn === 'number' && entry.turn.number !== turn) {
       entry.turn = { number: turn, startedAt: Date.now(), toolCalls: 0, fetches: 0, pausedMs: 0 }
+      // Per-target budgets are per turn; failure memory survives, so a dead
+      // target stays dead across automatic goal/scheduled turns.
+      for (const slot of entry.targets.values()) slot.count = 0
+      entry.last = ''
+      entry.lastCount = 0
+      entry.pauseWait = null
     }
     // A user message is new intent for duplicate/failure memory, but it must
     // NOT hand a runaway a fresh turn/hour budget: saying "stop" would otherwise

@@ -111,12 +111,12 @@ Any of these cancels the whole turn via `agent.cancel()`:
 
 | Budget | Default | Purpose |
 |---|---:|---|
-| Tool calls per turn | 60 | All tools, so switching tools cannot continue |
+| Tool calls per turn | 100 | All tools, so switching tools cannot continue |
 | `web_fetch` per turn | 30 | Switching targets cannot continue |
-| Wall-clock per turn | 45 min | Model thinking and slow commands count; `ask_user_question` wait is excluded; `0` disables |
+| Wall-clock per turn | 45 min | Model thinking and slow commands count; user/approval/teammate waits are excluded; `0` disables |
 | `web_fetch` per hour | 120 | Survives turn resets for goal/scheduled runs |
 
-**User messages do not clear these budgets.** Saying “stop” clears duplicate/failure memory only; it does not hand the runaway a fresh 60-call allowance. Per-turn counters reset only on a new turn; the hourly window survives. Time spent waiting for an `ask_user_question` answer is paused, so a human confirmation is not counted as a runaway.
+**User messages do not clear these budgets.** Saying “stop” clears duplicate/failure memory only; it does not hand the runaway a fresh 100-call allowance. Per-turn counters reset only on a new turn; the hourly window survives. Time spent waiting for `ask_user_question`, `wait_agent`, `job_output` and approval prompts is paused, so human confirmation and teammate work are not counted as a runaway.
 
 ### What kind of measure is this
 
@@ -137,7 +137,7 @@ It assumes the model may not cooperate, so “stop” is a mechanical condition.
 npm test
 ```
 
-**11/11 pass**: normalisation, 4xx/5xx detection, defaults, per-target cap, 404 memory, tool budget + user-message non-reset + new-turn reset, fetch budget, hourly budget, wall-clock budget, user-question pause, per-agent isolation.
+**13/13 pass**: normalisation, 4xx/5xx detection, defaults, per-target cap, 404 memory, tool budget + user-message non-reset + new-turn reset, fetch budget, hourly budget, wall-clock budget, user-question pause, per-turn target reset, approval pause, per-agent isolation.
 
 ### Live test
 
@@ -177,7 +177,7 @@ Known limits:
   config:
     perTarget: 4
     maxFailures: 2
-    maxToolCallsPerTurn: 60
+    maxToolCallsPerTurn: 100
     maxFetchesPerTurn: 30
     maxTurnMinutes: 45
     maxFetchesPerHour: 120
@@ -187,7 +187,7 @@ Known limits:
 |---|---:|---|
 | `perTarget` | 4 | Fetches per target per turn |
 | `maxFailures` | 2 | Failures before all variants are refused |
-| `maxToolCallsPerTurn` | 60 | All tool calls per turn |
+| `maxToolCallsPerTurn` | 100 | All tool calls per turn |
 | `maxFetchesPerTurn` | 30 | `web_fetch` calls per turn |
 | `maxTurnMinutes` | 45 | Wall-clock minutes per turn; `0` disables |
 | `maxFetchesPerHour` | 120 | `web_fetch` calls per agent per hour |
@@ -198,6 +198,10 @@ Known limits:
 - `@goodandready/dsh-agent-loop-guard`: broader, but result-fingerprint-based; random spill paths look like progress.
 - `dsh-loop-breaker` / `dsh-repeat-stop`: exact-argument matching; suffix/query variants look new; user messages reset their counters.
 - This plugin adds the target-normalised, unattended-budget layer and can coexist with any of them.
+
+## Design notes
+
+Design trade-offs, the false-positive postmortem and threshold rationale live in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## License
 

@@ -6,7 +6,7 @@
 npm test
 ```
 
-Result on 2026-11-30: **11/11 pass**.
+Result on 2026-11-30: **13/13 pass**.
 
 Covers:
 
@@ -20,7 +20,9 @@ Covers:
 8. hourly budget surviving a per-turn reset;
 9. wall-clock budget cancelling a turn;
 10. time spent waiting for `ask_user_question` not counting toward the turn clock;
-11. separate agents keeping separate budgets.
+11. per-target counts resetting on a new turn while failure memory survives;
+12. approval wait not counting toward the turn clock;
+13. separate agents keeping separate budgets.
 
 ## Live test — original failure shape
 
@@ -40,8 +42,8 @@ each result changed and result-fingerprint guards saw “new progress”.
 
 ## What is not live-tested here
 
-The 60-call / 15-minute turn budget is covered by the unit harness, not by a
-60-call live turn: triggering it in a shared session would cancel the session
+The 100-call / 45-minute turn budget is covered by the unit harness, not by a
+100-call live turn: triggering it in a shared session would cancel the session
 under test. The harness drives the same `tools/pre-execute`,
 `tools/post-execute` and `agent/pre-step` handlers with a fake `ctx`, so the
 counter and cancellation paths are exercised without spending a real turn.

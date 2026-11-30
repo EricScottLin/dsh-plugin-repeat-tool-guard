@@ -115,12 +115,12 @@ DSH 自带，默认在连续 3/5/8 次相同调用时提醒。问题是：
 
 | 预算 | 默认值 | 说明 |
 |---|---:|---|
-| 单轮工具调用数 | 60 | 所有工具都算，防止换工具继续跑 |
+| 单轮工具调用数 | 100 | 所有工具都算，防止换工具继续跑 |
 | 单轮 `web_fetch` 数 | 30 | 防止换目标继续抓 |
-| 单轮墙钟时间 | 45 分钟 | 模型思考慢、命令卡住也算；等待 `ask_user_question` 的时间不计入，`0` 表示关闭 |
+| 单轮墙钟时间 | 45 分钟 | 模型思考慢、命令卡住也算；等待用户/审批/队友的时间不计入，`0` 表示关闭 |
 | 每小时 `web_fetch` 数 | 120 | 跨轮保留，防止 goal/定时任务每轮重置 |
 
-关键点是：**这些预算不会被用户消息清零**。你发“停止”只会清掉重复/失败记忆，不会给模型一次新的 60 次额度；只有进入新的一轮才重置单轮预算，每小时窗口跨轮保留。
+关键点是：**这些预算不会被用户消息清零**。你发“停止”只会清掉重复/失败记忆，不会给模型一次新的 100 次额度；只有进入新的一轮才重置单轮预算，每小时窗口跨轮保留。
 
 ### 这是什么性质的措施
 
@@ -141,7 +141,7 @@ DSH 自带，默认在连续 3/5/8 次相同调用时提醒。问题是：
 npm test
 ```
 
-**11/11 通过**，覆盖：
+**13/13 通过**，覆盖：
 
 1. 目标归一化（query/fragment/大小写/噪声后缀）；
 2. 4xx/5xx 识别；
@@ -192,7 +192,7 @@ npm test
   config:
     perTarget: 4
     maxFailures: 2
-    maxToolCallsPerTurn: 60
+    maxToolCallsPerTurn: 100
     maxFetchesPerTurn: 30
     maxTurnMinutes: 45
     maxFetchesPerHour: 120
@@ -202,7 +202,7 @@ npm test
 |---|---:|---|
 | `perTarget` | 4 | 同一目标每轮最多抓取次数 |
 | `maxFailures` | 2 | 同一目标失败多少次后拒绝所有变体 |
-| `maxToolCallsPerTurn` | 60 | 单轮所有工具调用上限 |
+| `maxToolCallsPerTurn` | 100 | 单轮所有工具调用上限 |
 | `maxFetchesPerTurn` | 30 | 单轮 `web_fetch` 上限 |
 | `maxTurnMinutes` | 45 | 单轮墙钟上限（分钟，可用小数）；`0` 关闭 |
 | `maxFetchesPerHour` | 120 | 每 agent 每小时 `web_fetch` 上限 |
@@ -213,6 +213,10 @@ npm test
 - `@goodandready/dsh-agent-loop-guard`：功能更全，但按结果指纹判断，spill 随机路径会误判为有进展。
 - `dsh-loop-breaker` / `dsh-repeat-stop`：按完全相同的参数计数，换后缀/查询串会当成新调用；且用户消息会清零。
 - 本插件：补“目标归一化 + 无人值守预算 + 用户消息不清零”这一层。可以和上面任意一个共存。
+
+## 设计说明
+
+实现取舍、误判复盘和阈值理由见 [docs/DESIGN.md](docs/DESIGN.md)。
 
 ## 许可
 

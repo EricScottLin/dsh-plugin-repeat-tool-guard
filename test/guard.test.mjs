@@ -24,7 +24,8 @@ function harness(config) {
   }
   const agent = {
     cancelled: [],
-    cancel(cause) { this.cancelled.push(cause) },
+    cancelOptions: [],
+    cancel(cause, options) { this.cancelled.push(cause); this.cancelOptions.push(options) },
   }
   const exec = (name, args = {}) => ({ name, arguments: args, agent })
   return { ctx, agent, call, exec }
@@ -50,7 +51,7 @@ test('resolveSettings applies defaults and rejects nonsense', () => {
   assert.equal(settings.perTarget, 3)
   assert.equal(settings.maxTurnMinutes, 0)
   assert.equal(resolveSettings({}).maxTurnMinutes, 45)
-  assert.equal(settings.maxToolCallsPerTurn, 60)
+  assert.equal(settings.maxToolCallsPerTurn, 100)
   assert.equal(settings.maxFetchesPerTurn, 30)
   assert.equal(settings.maxFetchesPerHour, 120)
 })
@@ -87,6 +88,7 @@ test('tool-call budget cancels the turn and ignores user messages', () => {
   const blocked = h.call('tools/pre-execute', h.exec('bash', { command: 'echo again' }))
   assert.equal(blocked.kind, 'deny')
   assert.equal(h.agent.cancelled.length, 1)
+  assert.equal(h.agent.cancelOptions[0].keepInbox, true)
   // A new turn resets the per-turn budget.
   h.call('agent/pre-step', { agent: h.agent, turn: 2, messages: [] })
   assert.equal(h.call('tools/pre-execute', h.exec('bash', { command: 'echo t2' })).kind, 'allow')
@@ -154,6 +156,39 @@ test('waiting for ask_user_question does not count toward the wall clock', async
     now += 61_000
     const blocked = h.call('tools/pre-execute', h.exec('bash', { command: 'echo late' }))
     assert.equal(blocked.kind, 'deny')
+  } finally {
+    Date.now = realNow
+  }
+})
+
+test('per-target counts reset on a new turn, failure memory survives', () => {
+  const h = harness({ perTarget: 2, maxToolCallsPerTurn: 100, maxFetchesPerTurn: 100 })
+  h.call('agent/pre-step', { agent: h.agent, turn: 1, messages: [] })
+  assert.equal(h.call('tools/pre-execute', h.exec('web_fetch', { url: URL_A })).kind, 'allow')
+  assert.equal(h.call('tools/pre-execute', h.exec('web_fetch', { url: URL_A })).kind, 'allow')
+  assert.equal(h.call('tools/pre-execute', h.exec('web_fetch', { url: URL_A })).kind, 'deny')
+
+  h.call('agent/pre-step', { agent: h.agent, turn: 2, messages: [] })
+  assert.equal(h.call('tools/pre-execute', h.exec('web_fetch', { url: URL_A })).kind, 'allow')
+  assert.equal(h.call('tools/pre-execute', h.exec('web_fetch', { url: URL_A })).kind, 'allow')
+  assert.equal(h.call('tools/pre-execute', h.exec('web_fetch', { url: URL_A })).kind, 'deny')
+})
+
+test('waiting for an approval does not count toward the wall clock', async () => {
+  const realNow = Date.now
+  let now = 1_000_000
+  Date.now = () => now
+  try {
+    const h = harness({ maxTurnMinutes: 1, maxToolCallsPerTurn: 100, maxFetchesPerTurn: 100 })
+    h.call('agent/pre-step', { agent: h.agent, turn: 1, messages: [] })
+    await h.call('approval/request', { agent: h.agent, toolName: 'bash' }, async () => {
+      now += 61_000
+      return { kind: 'allowed-once' }
+    })
+    // 61s of approval wait is paused, so the next tool is still inside budget.
+    assert.equal(h.call('tools/pre-execute', h.exec('bash', { command: 'echo ok' })).kind, 'allow')
+    now += 61_000
+    assert.equal(h.call('tools/pre-execute', h.exec('bash', { command: 'echo late' })).kind, 'deny')
   } finally {
     Date.now = realNow
   }

@@ -43,8 +43,8 @@ budget layer rather than another reminder:
 - normalise the fetch target (drop query/fragment, strip `.md5/.sig/...`
   suffixes) and cap repeats per target;
 - remember 404s: after two failures, every suffix variant is refused;
-- **hard budgets** that call `agent.cancel()`: 60 tool calls, 30 `web_fetch`,
-  or 15 minutes per turn; 120 fetches per hour across turns;
+- **hard budgets** that call `agent.cancel()`: 100 tool calls, 30 `web_fetch`,
+  or 45 minutes per turn; 120 fetches per hour across turns;
 - user messages do **not** reset the budgets — saying “stop” must not hand the
   loop a fresh allowance.
 

@@ -72,3 +72,12 @@ The entry has no `tarball:` field because npm 1.0.0 is published.
 
 `dsh-plugin-repeat-tool-guard@1.0.0` is public; `npm install` + `import` tested.
 The `0.0.0-stage` placeholder created by npm staged publishing is deprecated.
+
+## 1.0.2
+
+- Pauses the turn clock for `wait_agent`, `job_output` and `approval/request`
+  waits (in addition to `ask_user_question`).
+- Preserves queued input with `agent.cancel(..., { keepInbox: true })`.
+- Resets per-target counts on a new turn while keeping failure memory.
+- Raises the generic tool-call cap from 60 to 100.
+- 13 unit tests.
