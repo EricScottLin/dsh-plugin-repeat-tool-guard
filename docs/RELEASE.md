@@ -98,3 +98,12 @@ The `0.0.0-stage` placeholder created by npm staged publishing is deprecated.
 - Built from measured sessions: normal deployment turns peaked at ~0.81M billed
   / ~28.8M total tokens; the original incident’s worst turn was 54M total.
 - 15 unit tests.
+
+
+## 1.0.4
+
+- Adds hourly token budgets (`maxBilledTokensPerHour: 4,000,000`,
+  `maxTotalTokensPerHour: 50,000,000`), surviving turn resets.
+- Per-call wait map for parallel pause tools.
+- 16 unit tests.
+- npm `latest` and GitHub release `v1.0.4`.
