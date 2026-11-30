@@ -195,6 +195,88 @@ npm test
 - 每小时 120 次是频率限制，不是金额上限；token 有单轮和每小时预算，但跨天/绝对金额仍需另加成本预算插件。
 - 不做语义相似；只做 URL 归一化 + 预算。换域名、换完全不同的路径会被当成不同目标。
 
+## 兜底、误判与预设
+
+### 这些阈值是安全绳，不是任务难度判断
+
+插件不知道“这个任务本来就该跑两小时”还是“模型卡住了”。它只能用可观测信号做兜底：**重复、失败、token、时间、抓取次数**。所以：
+
+- 长上下文、长项目、反复跑同一个测试，**都可能触发默认阈值**；
+- 触发不代表插件认为任务错了，只代表“已经碰到我设的安全线”；
+- 默认值是按实测正常会话留了余量的，但不是对每个任务都合适；不对就调，别删护栏。
+
+### 先分清两种 token
+
+| 名称 | 含义 | 默认单轮/每小时 |
+|---|---|---:|
+| **计费 token** | 未缓存输入 + 输出 + cache write，按全价计 | 2,000,000 / 4,000,000 |
+| **总 token** | 计费 token + cache read；缓存读单价低，但数值大 | 40,000,000 / 50,000,000 |
+
+所以“单轮 200 万、每小时 400 万”说的是**计费 token**；长上下文大量命中缓存时，先撞到的往往是总 token 的 4000 万/5000 万，而不是 200 万/400 万。
+
+### 常见误触发与对应配置
+
+| 报错关键词 | 触发的阈值 | 正常场景 | 调整 |
+|---|---|---|---|
+| `more than N minutes` | `maxTurnMinutes` | 长编译、长测试、长项目 | 调高或设 `0` |
+| `billed tokens` / `total tokens` | 单轮/每小时 token | 长上下文反复调用 | 调高或设 `0` |
+| `called N times with identical arguments` | `maxIdenticalCalls` | 反复跑同一个测试/命令 | 调高 `maxIdenticalCalls`/`cancelIdenticalCalls` |
+| `fetches in "..." already failed` | `maxBucketFailures` | 同目录确实有多个可访问文件 | 调高 `maxBucketFailures` |
+| `already been fetched N times` | `perTarget` | 正常轮询同一接口 | 调高 `perTarget` |
+| `This turn has made N web_fetch calls` | `maxFetchesPerTurn` | 大量正常抓取 | 调高 `maxFetchesPerTurn`/`maxFetchesPerHour` |
+| `has made N tool calls` | `maxToolCallsPerTurn` | 长项目大量不同命令 | 默认已关闭；不要主动设小 |
+
+### 预设：按场景复制
+
+默认（balanced）就是上面的配置表，适合大多数日常会话和无人值守抓取。
+
+**长上下文 / 长项目（有人盯着，接受更高成本）**：关掉成本/时间兜底，只保留重复/目标判定：
+
+```yaml
+- id: repeat-tool-guard
+  config:
+    maxToolCallsPerTurn: 0
+    maxTurnMinutes: 0
+    maxIdenticalCalls: 12
+    cancelIdenticalCalls: 15
+    maxBilledTokensPerTurn: 0
+    maxTotalTokensPerTurn: 0
+    maxBilledTokensPerHour: 0
+    maxTotalTokensPerHour: 0
+```
+
+**严格无人值守**：更早停，适合 goal/定时任务、没人看屏幕：
+
+```yaml
+- id: repeat-tool-guard
+  config:
+    maxToolCallsPerTurn: 200
+    maxTurnMinutes: 30
+    maxIdenticalCalls: 4
+    cancelIdenticalCalls: 6
+    maxBilledTokensPerTurn: 1000000
+    maxTotalTokensPerTurn: 20000000
+    maxBilledTokensPerHour: 2000000
+    maxTotalTokensPerHour: 30000000
+    maxFetchesPerTurn: 20
+    maxFetchesPerHour: 80
+```
+
+注意：关闭 token/时间后，长项目可能花很多钱/时间；只在有人看着或你接受成本时用。严格预设更容易误伤正常长任务，但无人值守时更安全。
+
+### 兜底手段不只有 token 和总次数
+
+它们是不同维度，不是重复：
+
+1. **行为重复**：同一工具+参数、同一 URL 目标、同一目录猜文件名；
+2. **成本**：单轮/每小时 token；
+3. **时长**：单轮墙钟；
+4. **频率**：单轮/每小时 `web_fetch`；
+5. **可选绝对次数**：`maxToolCallsPerTurn`，默认关闭；
+6. **外部兜底**：bash 工具超时、provider 账单/预算插件、用户手动停止。
+
+token 预算抓“动作少但每次贵”；总次数抓“动作多但每次便宜”；两者都不能理解任务意图，所以都应可配置、可关闭。
+
 ## 配置
 
 ```yaml

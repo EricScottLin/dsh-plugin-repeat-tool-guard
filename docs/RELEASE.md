@@ -118,3 +118,9 @@ The `0.0.0-stage` placeholder created by npm staged publishing is deprecated.
 - Directory failure bucket: two 404s in one host+directory block other names.
 - `maxTurnMinutes` default 45 → 120.
 - 19 unit tests.
+
+## 1.1.1
+
+- Documentation-only release: README now explains every default limit, the
+  billed-vs-total token split, common false positives and two presets
+  (long-project, strict-unattended).

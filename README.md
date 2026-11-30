@@ -176,6 +176,88 @@ Known limits:
 - the hourly cap is a rate limit, not a billing cap; token budgets are per turn/hour, not an absolute money cap;
 - no semantic similarity: different hosts or completely different paths are different targets.
 
+## Fallbacks, false positives and presets
+
+### These limits are safety ropes, not a judgement of task difficulty
+
+The plugin cannot tell “this task legitimately needs two hours” from “the model is stuck”. It only has observable signals: **repetition, failures, tokens, time and fetch counts**. Therefore:
+
+- long context, long projects and repeated identical test runs **can hit the defaults**;
+- a hit does not mean the task is wrong; it means a safety line was reached;
+- the defaults leave headroom measured from normal sessions, but no single default fits every task. Tune it; do not delete the guards.
+
+### The two token numbers
+
+| Name | Meaning | Default per turn / per hour |
+|---|---|---:|
+| **Billed tokens** | uncached input + output + cache write, full price | 2,000,000 / 4,000,000 |
+| **Total tokens** | billed + cache read; cheap per token but large | 40,000,000 / 50,000,000 |
+
+So “2M per turn / 4M per hour” means **billed** tokens. With a long cached context, the 40M/50M total limit is often reached first.
+
+### Common false positives and the matching setting
+
+| Error keyword | Limit | Normal scenario | Adjustment |
+|---|---|---|---|
+| `more than N minutes` | `maxTurnMinutes` | long build/test/project | raise or `0` |
+| `billed tokens` / `total tokens` | per-turn/hour tokens | long-context repeated calls | raise or `0` |
+| `called N times with identical arguments` | `maxIdenticalCalls` | repeated same test/command | raise `maxIdenticalCalls` / `cancelIdenticalCalls` |
+| `fetches in "..." already failed` | `maxBucketFailures` | several real files in one directory | raise `maxBucketFailures` |
+| `already been fetched N times` | `perTarget` | normal polling of one endpoint | raise `perTarget` |
+| `This turn has made N web_fetch calls` | `maxFetchesPerTurn` | many legitimate fetches | raise `maxFetchesPerTurn` / `maxFetchesPerHour` |
+| `has made N tool calls` | `maxToolCallsPerTurn` | long project with many distinct commands | already off by default; do not set it low |
+
+### Presets
+
+The default (balanced) is the configuration table above and fits most daily sessions and unattended fetching.
+
+**Long context / long project (human watching, higher cost accepted)**: turn off cost/time caps, keep repetition/target guards:
+
+```yaml
+- id: repeat-tool-guard
+  config:
+    maxToolCallsPerTurn: 0
+    maxTurnMinutes: 0
+    maxIdenticalCalls: 12
+    cancelIdenticalCalls: 15
+    maxBilledTokensPerTurn: 0
+    maxTotalTokensPerTurn: 0
+    maxBilledTokensPerHour: 0
+    maxTotalTokensPerHour: 0
+```
+
+**Strict unattended**: stop earlier for goals/schedules with nobody watching:
+
+```yaml
+- id: repeat-tool-guard
+  config:
+    maxToolCallsPerTurn: 200
+    maxTurnMinutes: 30
+    maxIdenticalCalls: 4
+    cancelIdenticalCalls: 6
+    maxBilledTokensPerTurn: 1000000
+    maxTotalTokensPerTurn: 20000000
+    maxBilledTokensPerHour: 2000000
+    maxTotalTokensPerHour: 30000000
+    maxFetchesPerTurn: 20
+    maxFetchesPerHour: 80
+```
+
+Turning off token/time guards can cost a lot of money/time; use it only when you are watching or accept the cost. The strict preset is more likely to interrupt legitimate long tasks, but is safer unattended.
+
+### Fallback axes are not just tokens and total calls
+
+They are independent dimensions:
+
+1. **Behaviour repetition**: same tool+args, same URL target, same directory guessing;
+2. **Cost**: per-turn/hour tokens;
+3. **Duration**: per-turn wall clock;
+4. **Frequency**: per-turn/hour `web_fetch`;
+5. **Optional absolute count**: `maxToolCallsPerTurn`, off by default;
+6. **External**: bash timeout, provider billing/budget plugins, manual stop.
+
+Token budgets catch “few actions, each expensive”; total-call caps catch “many cheap actions”. Neither understands intent, so both stay configurable and disableable.
+
 ## Configuration
 
 ```yaml

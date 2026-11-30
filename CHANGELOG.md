@@ -74,3 +74,10 @@
 - Keep per-target, per-turn/hour fetch, and per-turn/hour token budgets.
 - Add three tests: 200 distinct calls allowed, identical-call block, directory
   bucket (19 total).
+
+## 1.1.1 — 2026-11-30
+
+- README: add a “fallbacks, false positives and presets” section.
+- Explain billed vs total tokens (2M/4M vs 40M/50M), list the error keyword for
+  each limit, and give long-project / strict-unattended presets.
+- No runtime changes; 19 tests unchanged.
