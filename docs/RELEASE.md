@@ -107,3 +107,14 @@ The `0.0.0-stage` placeholder created by npm staged publishing is deprecated.
 - Per-call wait map for parallel pause tools.
 - 16 unit tests.
 - npm `latest` and GitHub release `v1.0.4`.
+
+## 1.1.0
+
+- `maxToolCallsPerTurn` default changed from 100 to 0 (disabled): a fixed total
+  call count cannot separate long projects from loops; normal turns measured
+  61/75/123/149 calls.
+- Hard exact-repeat guard for all tools: deny at the 7th identical tool+args
+  call, cancel at the 10th.
+- Directory failure bucket: two 404s in one host+directory block other names.
+- `maxTurnMinutes` default 45 → 120.
+- 19 unit tests.

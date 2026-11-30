@@ -6,7 +6,7 @@
 npm test
 ```
 
-Result on 2026-11-30: **16/16 pass**.
+Result on 2026-11-30: **19/19 pass**.
 
 Covers:
 
@@ -25,7 +25,10 @@ Covers:
 13. billed-token budget cancelling few expensive calls;
 14. total-token budget counting cached context;
 15. hourly token budget surviving a turn reset;
-16. separate agents keeping separate budgets.
+16. 200 distinct bash calls allowed with the total call cap disabled;
+17. identical tool+args calls hard-blocked, then cancelling;
+18. two 404s in one directory blocking other file names there;
+19. separate agents keeping separate budgets.
 
 ## Live test — original failure shape
 

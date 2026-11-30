@@ -57,3 +57,20 @@
 - Use a per-call wait map so parallel `ask_user_question` / `wait_agent` /
   `job_output` calls all pause correctly.
 - Add one hourly-token test (16 total).
+
+## 1.1.0 — 2026-11-30
+
+- **Default change**: `maxToolCallsPerTurn` is now `0` (disabled). A fixed total
+  call cap cannot distinguish a long legitimate project from a loop: the same
+  session had 61-call, 75-call, 123-call and 149-call normal turns.
+- Add hard exact-repeat guard for every tool: the 7th identical tool+args call
+  is denied, the 10th cancels the turn (`maxIdenticalCalls: 6`,
+  `cancelIdenticalCalls: 9`). Progress/wait tools are exempt.
+- Add directory failure bucket: after two failed fetches in one host+directory,
+  every other file name there is refused (`maxBucketFailures: 2`). This catches
+  `core(1).ts` → `core(2).ts` numbered guessing.
+- Raise default `maxTurnMinutes` from 45 to 120; long project turns are not
+  cut at 45 minutes.
+- Keep per-target, per-turn/hour fetch, and per-turn/hour token budgets.
+- Add three tests: 200 distinct calls allowed, identical-call block, directory
+  bucket (19 total).

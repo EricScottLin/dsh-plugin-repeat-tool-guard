@@ -51,10 +51,13 @@ test('resolveSettings applies defaults and rejects nonsense', () => {
   const settings = resolveSettings({ perTarget: '3', maxTurnMinutes: 0 })
   assert.equal(settings.perTarget, 3)
   assert.equal(settings.maxTurnMinutes, 0)
-  assert.equal(resolveSettings({}).maxTurnMinutes, 45)
-  assert.equal(settings.maxToolCallsPerTurn, 100)
+  assert.equal(resolveSettings({}).maxTurnMinutes, 120)
+  assert.equal(settings.maxToolCallsPerTurn, 0)
   assert.equal(settings.maxFetchesPerTurn, 30)
   assert.equal(settings.maxFetchesPerHour, 120)
+  assert.equal(settings.maxIdenticalCalls, 6)
+  assert.equal(settings.cancelIdenticalCalls, 9)
+  assert.equal(settings.maxBucketFailures, 2)
   assert.equal(settings.maxBilledTokensPerTurn, 2_000_000)
   assert.equal(settings.maxTotalTokensPerTurn, 40_000_000)
   assert.equal(settings.maxBilledTokensPerHour, 4_000_000)
@@ -252,6 +255,43 @@ test('hourly token budget survives per-turn reset', () => {
   })
   assert.equal(h.agent.cancelled.length, 1)
   assert.match(h.agent.cancelled[0].reason, /billed tokens 1200/)
+})
+
+test('distinct long work is allowed when the total call cap is disabled', () => {
+  const h = harness({ maxToolCallsPerTurn: 0, maxTurnMinutes: 0, maxIdenticalCalls: 6 })
+  h.call('agent/pre-step', { agent: h.agent, turn: 1, messages: [] })
+  for (let i = 0; i < 200; i++) {
+    assert.equal(h.call('tools/pre-execute', h.exec('bash', { command: `echo distinct-${i}` })).kind, 'allow')
+  }
+  assert.equal(h.agent.cancelled.length, 0)
+})
+
+test('identical tool calls are hard-blocked before the turn is cancelled', async () => {
+  const h = harness({ maxIdenticalCalls: 3, cancelIdenticalCalls: 5, maxToolCallsPerTurn: 0 })
+  h.call('agent/pre-step', { agent: h.agent, turn: 1, messages: [] })
+  for (let i = 0; i < 3; i++) {
+    assert.equal(h.call('tools/pre-execute', h.exec('bash', { command: 'same' })).kind, 'allow')
+    await h.call('tools/post-execute', h.exec('bash', { command: 'same' }), {})
+  }
+  const blocked = h.call('tools/pre-execute', h.exec('bash', { command: 'same' }))
+  assert.equal(blocked.kind, 'deny')
+  // Denied attempts still count; two more push it over the cancel threshold.
+  await h.call('tools/post-execute', h.exec('bash', { command: 'same' }), {})
+  await h.call('tools/post-execute', h.exec('bash', { command: 'same' }), {})
+  const cancelled = h.call('tools/pre-execute', h.exec('bash', { command: 'same' }))
+  assert.equal(cancelled.kind, 'deny')
+  assert.equal(h.agent.cancelled.length, 1)
+})
+
+test('two 404s in one directory block other file names there', async () => {
+  const h = harness({ maxBucketFailures: 2, maxToolCallsPerTurn: 0, maxFetchesPerTurn: 100 })
+  h.call('agent/pre-step', { agent: h.agent, turn: 1, messages: [] })
+  const fail = { isError: true, content: [{ type: 'text', text: 'HTTP 404 Not Found' }] }
+  await h.call('tools/post-execute', h.exec('web_fetch', { url: 'https://example.com/dir/a.ts' }), fail)
+  await h.call('tools/post-execute', h.exec('web_fetch', { url: 'https://example.com/dir/b.ts' }), fail)
+  const blocked = h.call('tools/pre-execute', h.exec('web_fetch', { url: 'https://example.com/dir/c.ts' }))
+  assert.equal(blocked.kind, 'deny')
+  assert.match(blocked.reason, /2 fetches in "example.com\/dir"/)
 })
 
 test('separate agents keep separate budgets', () => {

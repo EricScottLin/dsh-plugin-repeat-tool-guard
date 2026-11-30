@@ -40,10 +40,13 @@
  *     config:
  *       perTarget: 4
  *       maxFailures: 2
- *       maxToolCallsPerTurn: 100
+ *       maxToolCallsPerTurn: 0
  *       maxFetchesPerTurn: 30
- *       maxTurnMinutes: 45
+ *       maxTurnMinutes: 120
  *       maxFetchesPerHour: 120
+ *       maxIdenticalCalls: 6
+ *       cancelIdenticalCalls: 9
+ *       maxBucketFailures: 2
  *       maxBilledTokensPerTurn: 2000000
  *       maxTotalTokensPerTurn: 40000000
  *       maxBilledTokensPerHour: 4000000
@@ -102,6 +105,39 @@ export function looksFailed(result) {
   return /(?:HTTP|status)\D{0,3}(?:4\d\d|5\d\d)\b/i.test(text) || /^\s*404/m.test(text) || /\b404:?\s*Not Found/i.test(text)
 }
 
+/** Tools that are allowed to repeat because they are progress markers or human waits. */
+const DUP_EXCLUDED = new Set(['todo_write', 'present', 'ask_user_question', 'wait_agent', 'job_output'])
+
+/** Stable JSON for a call key: sorted keys, independent of property order. */
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+function fnv1a(text) {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16)
+}
+
+/** Key for exact tool+args repeat detection; hashes long arguments. */
+function callKey(name, args) {
+  const raw = stableJson(args ?? {})
+  return `${name}:${raw.length > 512 ? fnv1a(raw) : raw}`
+}
+
+/** Directory bucket for a normalised target: two 404s in one directory block it. */
+function bucketOf(target) {
+  const slash = target.lastIndexOf('/')
+  return slash === -1 ? target : target.slice(0, slash)
+}
+
 export const name = 'repeat-tool-guard'
 
 // No `Config` export on purpose. DSH treats a plugin's `Config` as a Standard
@@ -121,9 +157,12 @@ export function resolveSettings(config) {
   return {
     perTarget: int(config?.perTarget, 4),
     maxFailures: int(config?.maxFailures, 2),
-    maxToolCallsPerTurn: int(config?.maxToolCallsPerTurn, 100),
+    maxToolCallsPerTurn: nonNegative(config?.maxToolCallsPerTurn, 0),
     maxFetchesPerTurn: int(config?.maxFetchesPerTurn, 30),
-    maxTurnMinutes: nonNegative(config?.maxTurnMinutes, 45),
+    maxTurnMinutes: nonNegative(config?.maxTurnMinutes, 120),
+    maxIdenticalCalls: int(config?.maxIdenticalCalls, 6),
+    cancelIdenticalCalls: int(config?.cancelIdenticalCalls, 9),
+    maxBucketFailures: int(config?.maxBucketFailures, 2),
     maxFetchesPerHour: int(config?.maxFetchesPerHour, 120),
     maxBilledTokensPerTurn: nonNegative(config?.maxBilledTokensPerTurn, 2_000_000),
     maxTotalTokensPerTurn: nonNegative(config?.maxTotalTokensPerTurn, 40_000_000),
@@ -136,7 +175,8 @@ export function apply(ctx, config) {
   const {
     perTarget, maxFailures, maxToolCallsPerTurn, maxFetchesPerTurn,
     maxTurnMinutes, maxFetchesPerHour, maxBilledTokensPerTurn, maxTotalTokensPerTurn,
-    maxBilledTokensPerHour, maxTotalTokensPerHour,
+    maxBilledTokensPerHour, maxTotalTokensPerHour, maxIdenticalCalls, cancelIdenticalCalls,
+    maxBucketFailures,
   } = resolveSettings(config)
 
   /** agent -> per-agent target memory + turn/hour budget */
@@ -152,6 +192,8 @@ export function apply(ctx, config) {
       const now = Date.now()
       entry = {
         targets: new Map(),
+        buckets: new Map(),
+        duplicates: new Map(),
         last: '',
         lastCount: 0,
         turn: { number: undefined, startedAt: now, toolCalls: 0, fetches: 0, pausedMs: 0 },
@@ -203,7 +245,7 @@ export function apply(ctx, config) {
       )
     }
     entry.turn.toolCalls += 1
-    if (entry.turn.toolCalls > maxToolCallsPerTurn) {
+    if (maxToolCallsPerTurn > 0 && entry.turn.toolCalls > maxToolCallsPerTurn) {
       return budgetDeny(
         agent,
         `repeat-tool-guard: this turn has made ${entry.turn.toolCalls} tool calls `
@@ -227,6 +269,18 @@ export function apply(ctx, config) {
           + `hour limits ${maxBilledTokensPerHour}/${maxTotalTokensPerHour}); refusing ${exec.name} and ending the turn. `
           + 'If this was a legitimate long task, raise the token limits or set them to 0.',
         )
+      }
+    }
+
+    if (!DUP_EXCLUDED.has(exec.name)) {
+      const key = callKey(exec.name, exec.arguments)
+      const count = entry.duplicates.get(key)?.count ?? 0
+      if (count >= maxIdenticalCalls) {
+        const reason = `repeat-tool-guard: ${exec.name} has been called ${count} times with identical arguments; `
+          + 'this attempt was NOT executed. Change the arguments, use another tool, or process the previous result. '
+          + 'If it continues, the turn will be cancelled.'
+        if (count >= cancelIdenticalCalls) return budgetDeny(agent, reason)
+        return deny(reason)
       }
     }
 
@@ -291,6 +345,16 @@ export function apply(ctx, config) {
       return deny(
         `repeat-tool-guard: "${target}" is being requested repeatedly with only cosmetic changes; `
         + 'this request was NOT executed. Change method, not URL.',
+      )
+    }
+
+    const bucket = bucketOf(target)
+    const bucketFailures = entry.buckets.get(bucket) ?? 0
+    if (bucketFailures >= maxBucketFailures) {
+      return deny(
+        `repeat-tool-guard: ${bucketFailures} fetches in "${bucket}" already failed; `
+        + 'this request was NOT executed. Different file names in the same directory will not help — '
+        + 'list the directory with the host API or git/curl, then fetch a path you actually saw.',
       )
     }
 
@@ -369,13 +433,27 @@ export function apply(ctx, config) {
         entry.pauseWaits.delete(exec.callId)
       }
     }
-    if (exec.name === 'web_fetch' && exec.agent !== undefined && looksFailed(result)) {
-      const target = normaliseTarget(exec.arguments?.url)
-      if (target !== '') {
-        const entry = stateOf(exec.agent)
-        const slot = entry.targets.get(target) ?? { count: 0, failures: 0 }
-        slot.failures += 1
-        entry.targets.set(target, slot)
+    if (exec.agent !== undefined) {
+      const entry = stateOf(exec.agent)
+      if (!DUP_EXCLUDED.has(exec.name)) {
+        const key = callKey(exec.name, exec.arguments)
+        const slots = entry.duplicates
+        const nextCount = (slots.get(key)?.count ?? 0) + 1
+        slots.set(key, { count: nextCount })
+        if (slots.size > 500) {
+          const oldest = slots.keys().next()
+          if (!oldest.done) slots.delete(oldest.value)
+        }
+      }
+      if (exec.name === 'web_fetch' && looksFailed(result)) {
+        const target = normaliseTarget(exec.arguments?.url)
+        if (target !== '') {
+          const slot = entry.targets.get(target) ?? { count: 0, failures: 0 }
+          slot.failures += 1
+          entry.targets.set(target, slot)
+          const bucket = bucketOf(target)
+          entry.buckets.set(bucket, (entry.buckets.get(bucket) ?? 0) + 1)
+        }
       }
     }
     return next()
@@ -394,12 +472,15 @@ export function apply(ctx, config) {
       entry.last = ''
       entry.lastCount = 0
       entry.pauseWaits.clear()
+      entry.duplicates.clear()
     }
     // A user message is new intent for duplicate/failure memory, but it must
     // NOT hand a runaway a fresh turn/hour budget: saying "stop" would otherwise
     // reset the very counters that are about to stop it.
     if (messages?.some((message) => message.source?.kind === 'user')) {
       entry.targets.clear()
+      entry.buckets.clear()
+      entry.duplicates.clear()
       entry.last = ''
       entry.lastCount = 0
     }
