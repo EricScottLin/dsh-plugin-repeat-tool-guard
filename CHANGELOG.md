@@ -33,3 +33,15 @@
 - Explain in the cancellation text that a legitimate long task can raise
   `maxTurnMinutes` or set it to 0.
 - Add three tests: approval pause, per-turn target reset, and `keepInbox`.
+
+## 1.0.3 — 2026-11-30
+
+- Add per-turn token budgets: `maxBilledTokensPerTurn` (2,000,000 default;
+  uncached input + output + cache write) and `maxTotalTokensPerTurn`
+  (40,000,000 default; includes cache reads). Both are `0`-disable.
+- This covers “few tool calls, but each one is huge”: 100 cheap bash calls and
+  3 full-context fetches are not equivalent, so call count alone is not a cost
+  guard.
+- Thresholds are based on measured turns: normal deployment turns peaked at
+  ~0.8M billed / ~28.5M total tokens; the incident’s worst turn was 54M total.
+- Add two token-budget tests (15 total).

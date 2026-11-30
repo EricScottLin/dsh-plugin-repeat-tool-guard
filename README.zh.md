@@ -118,7 +118,11 @@ DSH 自带，默认在连续 3/5/8 次相同调用时提醒。问题是：
 | 单轮工具调用数 | 100 | 所有工具都算，防止换工具继续跑 |
 | 单轮 `web_fetch` 数 | 30 | 防止换目标继续抓 |
 | 单轮墙钟时间 | 45 分钟 | 模型思考慢、命令卡住也算；等待用户/审批/队友的时间不计入，`0` 表示关闭 |
+| 单轮计费 token | 2,000,000 | 未缓存输入 + 输出 + cache write；`0` 关闭 |
+| 单轮总 token | 40,000,000 | 含 cache read；抓的是“动作少但上下文/结果特别贵” |
 | 每小时 `web_fetch` 数 | 120 | 跨轮保留，防止 goal/定时任务每轮重置 |
+
+工具次数不是唯一成本：几次超大 `read`/`web_fetch` 可能比 100 次小命令更贵。因此另加单轮 token 预算：正常轮次的计费 token 通常在 1M 以内，2M 是安全余量；总 token 正常最高约 28M，40M 能抓到 54M 那种失控轮次。
 
 关键点是：**这些预算不会被用户消息清零**。你发“停止”只会清掉重复/失败记忆，不会给模型一次新的 100 次额度；只有进入新的一轮才重置单轮预算，每小时窗口跨轮保留。
 
@@ -141,7 +145,7 @@ DSH 自带，默认在连续 3/5/8 次相同调用时提醒。问题是：
 npm test
 ```
 
-**13/13 通过**，覆盖：
+**15/15 通过**，覆盖：
 
 1. 目标归一化（query/fragment/大小写/噪声后缀）；
 2. 4xx/5xx 识别；
@@ -182,7 +186,7 @@ npm test
 
 - 单条 `bash` 命令内部自己循环 `curl` 时，插件只看到“一次 bash 调用”；只能靠 45 分钟墙钟和 bash 工具本身的超时。
 - 不限制子代理数量；每个子代理有独立预算。
-- 每小时 120 次是频率限制，不是金额/token 上限。
+- 每小时 120 次是频率限制，不是金额上限；单轮 token 有预算，但没有跨轮 token/金额硬上限。
 - 不做语义相似；只做 URL 归一化 + 预算。换域名、换完全不同的路径会被当成不同目标。
 
 ## 配置
@@ -195,6 +199,8 @@ npm test
     maxToolCallsPerTurn: 100
     maxFetchesPerTurn: 30
     maxTurnMinutes: 45
+    maxBilledTokensPerTurn: 2000000
+    maxTotalTokensPerTurn: 40000000
     maxFetchesPerHour: 120
 ```
 
@@ -205,6 +211,8 @@ npm test
 | `maxToolCallsPerTurn` | 100 | 单轮所有工具调用上限 |
 | `maxFetchesPerTurn` | 30 | 单轮 `web_fetch` 上限 |
 | `maxTurnMinutes` | 45 | 单轮墙钟上限（分钟，可用小数）；`0` 关闭 |
+| `maxBilledTokensPerTurn` | 2,000,000 | 单轮计费 token 上限（未缓存输入 + 输出 + cache write）；`0` 关闭 |
+| `maxTotalTokensPerTurn` | 40,000,000 | 单轮总 token 上限（含 cache read）；`0` 关闭 |
 | `maxFetchesPerHour` | 120 | 每 agent 每小时 `web_fetch` 上限 |
 
 ## 和现有插件的关系

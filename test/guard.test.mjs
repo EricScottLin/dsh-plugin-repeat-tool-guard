@@ -23,6 +23,7 @@ function harness(config) {
     return next()
   }
   const agent = {
+    session: { id: 'session-test' },
     cancelled: [],
     cancelOptions: [],
     cancel(cause, options) { this.cancelled.push(cause); this.cancelOptions.push(options) },
@@ -54,6 +55,9 @@ test('resolveSettings applies defaults and rejects nonsense', () => {
   assert.equal(settings.maxToolCallsPerTurn, 100)
   assert.equal(settings.maxFetchesPerTurn, 30)
   assert.equal(settings.maxFetchesPerHour, 120)
+  assert.equal(settings.maxBilledTokensPerTurn, 2_000_000)
+  assert.equal(settings.maxTotalTokensPerTurn, 40_000_000)
+  assert.equal(resolveSettings({ maxBilledTokensPerTurn: 0 }).maxBilledTokensPerTurn, 0)
 })
 
 test('per-target cap blocks the same target after N fetches', () => {
@@ -192,6 +196,36 @@ test('waiting for an approval does not count toward the wall clock', async () =>
   } finally {
     Date.now = realNow
   }
+})
+
+test('billed token budget cancels a few expensive calls', () => {
+  const h = harness({
+    maxBilledTokensPerTurn: 1000,
+    maxTotalTokensPerTurn: 0,
+    maxToolCallsPerTurn: 100,
+  })
+  h.call('agent/pre-step', { agent: h.agent, turn: 1, messages: [] })
+  h.call('session/event', h.agent.session, {
+    type: 'assistant/message',
+    data: { turn: 1, usage: { inputTokens: 700, outputTokens: 400 } },
+  })
+  assert.equal(h.agent.cancelled.length, 1)
+  assert.match(h.agent.cancelled[0].reason, /billed tokens 1100/)
+})
+
+test('total token budget counts cached context and cancels', () => {
+  const h = harness({
+    maxBilledTokensPerTurn: 0,
+    maxTotalTokensPerTurn: 1000,
+    maxToolCallsPerTurn: 100,
+  })
+  h.call('agent/pre-step', { agent: h.agent, turn: 1, messages: [] })
+  h.call('session/event', h.agent.session, {
+    type: 'assistant/message',
+    data: { turn: 1, usage: { inputTokens: 100, outputTokens: 100, cacheReadTokens: 900 } },
+  })
+  assert.equal(h.agent.cancelled.length, 1)
+  assert.match(h.agent.cancelled[0].reason, /total tokens 1100/)
 })
 
 test('separate agents keep separate budgets', () => {

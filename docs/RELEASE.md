@@ -90,3 +90,11 @@ The `0.0.0-stage` placeholder created by npm staged publishing is deprecated.
 - Market entry limits updated in the fork branch `update-repeat-tool-guard-limits`.
   Open the PR from:
   https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/compare/main...EricScottLin:update-repeat-tool-guard-limits?expand=1
+
+## 1.0.3
+
+- Adds `maxBilledTokensPerTurn` (2,000,000) and `maxTotalTokensPerTurn`
+  (40,000,000) per-turn token budgets; both `0`-disable.
+- Built from measured sessions: normal deployment turns peaked at ~0.81M billed
+  / ~28.8M total tokens; the original incident’s worst turn was 54M total.
+- 15 unit tests.
