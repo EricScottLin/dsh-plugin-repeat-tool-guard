@@ -46,6 +46,8 @@
  *       maxFetchesPerHour: 120
  *       maxBilledTokensPerTurn: 2000000
  *       maxTotalTokensPerTurn: 40000000
+ *       maxBilledTokensPerHour: 4000000
+ *       maxTotalTokensPerHour: 50000000
  */
 
 /** Extension segments that get appended when guessing a file name. */
@@ -125,6 +127,8 @@ export function resolveSettings(config) {
     maxFetchesPerHour: int(config?.maxFetchesPerHour, 120),
     maxBilledTokensPerTurn: nonNegative(config?.maxBilledTokensPerTurn, 2_000_000),
     maxTotalTokensPerTurn: nonNegative(config?.maxTotalTokensPerTurn, 40_000_000),
+    maxBilledTokensPerHour: nonNegative(config?.maxBilledTokensPerHour, 4_000_000),
+    maxTotalTokensPerHour: nonNegative(config?.maxTotalTokensPerHour, 50_000_000),
   }
 }
 
@@ -132,6 +136,7 @@ export function apply(ctx, config) {
   const {
     perTarget, maxFailures, maxToolCallsPerTurn, maxFetchesPerTurn,
     maxTurnMinutes, maxFetchesPerHour, maxBilledTokensPerTurn, maxTotalTokensPerTurn,
+    maxBilledTokensPerHour, maxTotalTokensPerHour,
   } = resolveSettings(config)
 
   /** agent -> per-agent target memory + turn/hour budget */
@@ -151,7 +156,7 @@ export function apply(ctx, config) {
         lastCount: 0,
         turn: { number: undefined, startedAt: now, toolCalls: 0, fetches: 0, pausedMs: 0 },
         window: { startedAt: now, fetches: 0 },
-        pauseWait: null,
+        pauseWaits: new Map(),
       }
       state.set(agent, entry)
     }
@@ -211,18 +216,22 @@ export function apply(ctx, config) {
     if (tokens !== undefined && !tokens.cancelled) {
       const overBilled = maxBilledTokensPerTurn > 0 && tokens.billed > maxBilledTokensPerTurn
       const overTotal = maxTotalTokensPerTurn > 0 && tokens.total > maxTotalTokensPerTurn
-      if (overBilled || overTotal) {
+      const hour = tokens.hour
+      const overHourBilled = maxBilledTokensPerHour > 0 && hour.billed > maxBilledTokensPerHour
+      const overHourTotal = maxTotalTokensPerHour > 0 && hour.total > maxTotalTokensPerHour
+      if (overBilled || overTotal || overHourBilled || overHourTotal) {
         return budgetDeny(
           agent,
-          `repeat-tool-guard: this turn has used ${tokens.billed} billed / ${tokens.total} total tokens `
-          + `(limits ${maxBilledTokensPerTurn} billed, ${maxTotalTokensPerTurn} total); refusing ${exec.name} and ending the turn. `
+          `repeat-tool-guard: this turn/hour has used ${tokens.billed} billed / ${tokens.total} total tokens `
+          + `(turn limits ${maxBilledTokensPerTurn}/${maxTotalTokensPerTurn}, `
+          + `hour limits ${maxBilledTokensPerHour}/${maxTotalTokensPerHour}); refusing ${exec.name} and ending the turn. `
           + 'If this was a legitimate long task, raise the token limits or set them to 0.',
         )
       }
     }
 
     if (PAUSE_TOOLS.has(exec.name)) {
-      entry.pauseWait = { callId: exec.callId, startedAt: now }
+      entry.pauseWaits.set(exec.callId, now)
       return next()
     }
 
@@ -300,25 +309,40 @@ export function apply(ctx, config) {
     const sid = session.id
     const turn = event.data?.turn
     let tokens = tokenState.get(sid)
-    if (tokens === undefined || tokens.turn !== turn) {
-      tokens = { turn, billed: 0, total: 0, cancelled: false }
+    if (tokens === undefined) {
+      tokens = { turn, billed: 0, total: 0, cancelled: false, hour: { startedAt: Date.now(), billed: 0, total: 0, cancelled: false } }
       tokenState.set(sid, tokens)
     }
-    tokens.billed += (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
-    tokens.total += usage.totalTokens
+    if (tokens.turn !== turn) {
+      tokens.turn = turn
+      tokens.billed = 0
+      tokens.total = 0
+      tokens.cancelled = false
+    }
+    if (Date.now() - tokens.hour.startedAt > HOUR_MS) {
+      tokens.hour = { startedAt: Date.now(), billed: 0, total: 0, cancelled: false }
+    }
+    const billed = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+    const total = usage.totalTokens
       ?? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0))
+    tokens.billed += billed
+    tokens.total += total
+    tokens.hour.billed += billed
+    tokens.hour.total += total
     const overBilled = maxBilledTokensPerTurn > 0 && tokens.billed > maxBilledTokensPerTurn
     const overTotal = maxTotalTokensPerTurn > 0 && tokens.total > maxTotalTokensPerTurn
-    if (tokens.cancelled || (!overBilled && !overTotal)) return
+    const overHourBilled = maxBilledTokensPerHour > 0 && tokens.hour.billed > maxBilledTokensPerHour
+    const overHourTotal = maxTotalTokensPerHour > 0 && tokens.hour.total > maxTotalTokensPerHour
+    if (tokens.cancelled || (!overBilled && !overTotal && !overHourBilled && !overHourTotal)) return
     const agent = agentBySession.get(sid)
     if (agent === undefined || typeof agent.cancel !== 'function') return
     tokens.cancelled = true
-    const which = overBilled
-      ? `billed tokens ${tokens.billed} > ${maxBilledTokensPerTurn}`
-      : `total tokens ${tokens.total} > ${maxTotalTokensPerTurn}`
+    const which = overBilled || overHourBilled
+      ? `billed tokens ${overBilled ? tokens.billed : tokens.hour.billed} > ${overBilled ? maxBilledTokensPerTurn : maxBilledTokensPerHour}`
+      : `total tokens ${overTotal ? tokens.total : tokens.hour.total} > ${overTotal ? maxTotalTokensPerTurn : maxTotalTokensPerHour}`
     agent.cancel({
       kind: 'hook',
-      reason: `repeat-tool-guard: this turn has used ${which}; ending the turn. `
+      reason: `repeat-tool-guard: this turn/hour has used ${which}; ending the turn. `
         + 'If this was a legitimate long task, raise the token limits or set them to 0.',
     }, { keepInbox: true })
   })
@@ -339,9 +363,10 @@ export function apply(ctx, config) {
   ctx.on('tools/post-execute', async (exec, result, next) => {
     if (PAUSE_TOOLS.has(exec.name) && exec.agent !== undefined) {
       const entry = stateOf(exec.agent)
-      if (entry.pauseWait?.callId === exec.callId) {
-        entry.turn.pausedMs += Math.max(0, Date.now() - entry.pauseWait.startedAt)
-        entry.pauseWait = null
+      const started = entry.pauseWaits.get(exec.callId)
+      if (started !== undefined) {
+        entry.turn.pausedMs += Math.max(0, Date.now() - started)
+        entry.pauseWaits.delete(exec.callId)
       }
     }
     if (exec.name === 'web_fetch' && exec.agent !== undefined && looksFailed(result)) {
@@ -368,8 +393,7 @@ export function apply(ctx, config) {
       for (const slot of entry.targets.values()) slot.count = 0
       entry.last = ''
       entry.lastCount = 0
-      entry.pauseWait = null
-      if (agent.session?.id !== undefined) tokenState.delete(agent.session.id)
+      entry.pauseWaits.clear()
     }
     // A user message is new intent for duplicate/failure memory, but it must
     // NOT hand a runaway a fresh turn/hour budget: saying "stop" would otherwise

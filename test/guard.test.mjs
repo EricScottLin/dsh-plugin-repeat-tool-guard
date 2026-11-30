@@ -57,6 +57,8 @@ test('resolveSettings applies defaults and rejects nonsense', () => {
   assert.equal(settings.maxFetchesPerHour, 120)
   assert.equal(settings.maxBilledTokensPerTurn, 2_000_000)
   assert.equal(settings.maxTotalTokensPerTurn, 40_000_000)
+  assert.equal(settings.maxBilledTokensPerHour, 4_000_000)
+  assert.equal(settings.maxTotalTokensPerHour, 50_000_000)
   assert.equal(resolveSettings({ maxBilledTokensPerTurn: 0 }).maxBilledTokensPerTurn, 0)
 })
 
@@ -226,6 +228,30 @@ test('total token budget counts cached context and cancels', () => {
   })
   assert.equal(h.agent.cancelled.length, 1)
   assert.match(h.agent.cancelled[0].reason, /total tokens 1100/)
+})
+
+test('hourly token budget survives per-turn reset', () => {
+  const h = harness({
+    maxBilledTokensPerTurn: 0,
+    maxTotalTokensPerTurn: 0,
+    maxBilledTokensPerHour: 1000,
+    maxTotalTokensPerHour: 0,
+    maxToolCallsPerTurn: 100,
+  })
+  h.call('agent/pre-step', { agent: h.agent, turn: 1, messages: [] })
+  h.call('session/event', h.agent.session, {
+    type: 'assistant/message',
+    data: { turn: 1, usage: { inputTokens: 600, outputTokens: 0 } },
+  })
+  assert.equal(h.agent.cancelled.length, 0)
+
+  h.call('agent/pre-step', { agent: h.agent, turn: 2, messages: [] })
+  h.call('session/event', h.agent.session, {
+    type: 'assistant/message',
+    data: { turn: 2, usage: { inputTokens: 600, outputTokens: 0 } },
+  })
+  assert.equal(h.agent.cancelled.length, 1)
+  assert.match(h.agent.cancelled[0].reason, /billed tokens 1200/)
 })
 
 test('separate agents keep separate budgets', () => {

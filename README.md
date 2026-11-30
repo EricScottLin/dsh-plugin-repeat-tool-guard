@@ -116,6 +116,8 @@ Any of these cancels the whole turn via `agent.cancel()`:
 | Wall-clock per turn | 45 min | Model thinking and slow commands count; user/approval/teammate waits are excluded; `0` disables |
 | Billed tokens per turn | 2,000,000 | Uncached input + output + cache write; `0` disables |
 | Total tokens per turn | 40,000,000 | Includes cache reads; catches “few actions, huge context” |
+| Billed tokens per hour | 4,000,000 | Survives turn resets; `0` disables |
+| Total tokens per hour | 50,000,000 | Survives turn resets; normal hourly peak ~35.5M |
 | `web_fetch` per hour | 120 | Survives turn resets for goal/scheduled runs |
 
 **User messages do not clear these budgets.** Saying “stop” clears duplicate/failure memory only; it does not hand the runaway a fresh 100-call allowance. Per-turn counters reset only on a new turn; the hourly window survives. Time spent waiting for `ask_user_question`, `wait_agent`, `job_output` and approval prompts is paused, so human confirmation and teammate work are not counted as a runaway.
@@ -139,7 +141,7 @@ It assumes the model may not cooperate, so “stop” is a mechanical condition.
 npm test
 ```
 
-**15/15 pass**: normalisation, 4xx/5xx detection, defaults, per-target cap, 404 memory, tool budget + user-message non-reset + new-turn reset, fetch budget, hourly budget, wall-clock budget, user-question pause, per-turn target reset, approval pause, billed-token budget, total-token budget, per-agent isolation.
+**16/16 pass**: normalisation, 4xx/5xx detection, defaults, per-target cap, 404 memory, tool budget + user-message non-reset + new-turn reset, fetch budget, hourly budget, wall-clock budget, user-question pause, per-turn target reset, approval pause, billed-token budget, total-token budget, hourly-token budget, per-agent isolation.
 
 ### Live test
 
@@ -184,6 +186,8 @@ Known limits:
     maxTurnMinutes: 45
     maxBilledTokensPerTurn: 2000000
     maxTotalTokensPerTurn: 40000000
+    maxBilledTokensPerHour: 4000000
+    maxTotalTokensPerHour: 50000000
     maxFetchesPerHour: 120
 ```
 
@@ -196,6 +200,8 @@ Known limits:
 | `maxTurnMinutes` | 45 | Wall-clock minutes per turn; `0` disables |
 | `maxBilledTokensPerTurn` | 2,000,000 | Billed tokens per turn (uncached input + output + cache write); `0` disables |
 | `maxTotalTokensPerTurn` | 40,000,000 | Total tokens per turn including cache reads; `0` disables |
+| `maxBilledTokensPerHour` | 4,000,000 | Billed tokens per hour, survives turn resets; `0` disables |
+| `maxTotalTokensPerHour` | 50,000,000 | Total tokens per hour, survives turn resets; `0` disables |
 | `maxFetchesPerHour` | 120 | `web_fetch` calls per agent per hour |
 
 ## Relationship to existing guards

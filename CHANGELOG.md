@@ -45,3 +45,15 @@
 - Thresholds are based on measured turns: normal deployment turns peaked at
   ~0.8M billed / ~28.5M total tokens; the incident’s worst turn was 54M total.
 - Add two token-budget tests (15 total).
+
+## 1.0.4 — 2026-11-30
+
+- Add hourly token budgets: `maxBilledTokensPerHour` (4,000,000 default) and
+  `maxTotalTokensPerHour` (50,000,000 default); both `0`-disable. They survive
+  turn resets, covering goal/scheduled runs that stay under a per-turn cap but
+  keep spending across turns.
+- Thresholds from measured data: normal hourly peaks were ~1.1M billed /
+  ~35.5M total tokens; the original incident reached ~65.6M total in one hour.
+- Use a per-call wait map so parallel `ask_user_question` / `wait_agent` /
+  `job_output` calls all pause correctly.
+- Add one hourly-token test (16 total).

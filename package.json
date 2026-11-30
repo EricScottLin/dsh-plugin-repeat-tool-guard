@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-repeat-tool-guard",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Unattended-runaway guard for DeepSeek Harness: URL-normalised fetch target caps plus hard per-turn/hour tool budgets that cancel the turn.",
   "license": "MIT",
   "type": "module",

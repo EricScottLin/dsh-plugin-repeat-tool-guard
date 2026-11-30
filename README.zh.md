@@ -120,6 +120,8 @@ DSH 自带，默认在连续 3/5/8 次相同调用时提醒。问题是：
 | 单轮墙钟时间 | 45 分钟 | 模型思考慢、命令卡住也算；等待用户/审批/队友的时间不计入，`0` 表示关闭 |
 | 单轮计费 token | 2,000,000 | 未缓存输入 + 输出 + cache write；`0` 关闭 |
 | 单轮总 token | 40,000,000 | 含 cache read；抓的是“动作少但上下文/结果特别贵” |
+| 每小时计费 token | 4,000,000 | 跨轮保留；`0` 关闭 |
+| 每小时总 token | 50,000,000 | 跨轮保留；正常小时峰值约 35.5M |
 | 每小时 `web_fetch` 数 | 120 | 跨轮保留，防止 goal/定时任务每轮重置 |
 
 工具次数不是唯一成本：几次超大 `read`/`web_fetch` 可能比 100 次小命令更贵。因此另加单轮 token 预算：正常轮次的计费 token 通常在 1M 以内，2M 是安全余量；总 token 正常最高约 28M，40M 能抓到 54M 那种失控轮次。
@@ -145,7 +147,7 @@ DSH 自带，默认在连续 3/5/8 次相同调用时提醒。问题是：
 npm test
 ```
 
-**15/15 通过**，覆盖：
+**16/16 通过**，覆盖：
 
 1. 目标归一化（query/fragment/大小写/噪声后缀）；
 2. 4xx/5xx 识别；
@@ -201,6 +203,8 @@ npm test
     maxTurnMinutes: 45
     maxBilledTokensPerTurn: 2000000
     maxTotalTokensPerTurn: 40000000
+    maxBilledTokensPerHour: 4000000
+    maxTotalTokensPerHour: 50000000
     maxFetchesPerHour: 120
 ```
 
@@ -213,6 +217,8 @@ npm test
 | `maxTurnMinutes` | 45 | 单轮墙钟上限（分钟，可用小数）；`0` 关闭 |
 | `maxBilledTokensPerTurn` | 2,000,000 | 单轮计费 token 上限（未缓存输入 + 输出 + cache write）；`0` 关闭 |
 | `maxTotalTokensPerTurn` | 40,000,000 | 单轮总 token 上限（含 cache read）；`0` 关闭 |
+| `maxBilledTokensPerHour` | 4,000,000 | 每小时计费 token 上限，跨轮保留；`0` 关闭 |
+| `maxTotalTokensPerHour` | 50,000,000 | 每小时总 token 上限，跨轮保留；`0` 关闭 |
 | `maxFetchesPerHour` | 120 | 每 agent 每小时 `web_fetch` 上限 |
 
 ## 和现有插件的关系

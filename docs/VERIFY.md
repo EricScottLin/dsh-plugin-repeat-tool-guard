@@ -6,7 +6,7 @@
 npm test
 ```
 
-Result on 2026-11-30: **15/15 pass**.
+Result on 2026-11-30: **16/16 pass**.
 
 Covers:
 
@@ -24,7 +24,8 @@ Covers:
 12. approval wait not counting toward the turn clock;
 13. billed-token budget cancelling few expensive calls;
 14. total-token budget counting cached context;
-15. separate agents keeping separate budgets.
+15. hourly token budget surviving a turn reset;
+16. separate agents keeping separate budgets.
 
 ## Live test — original failure shape
 
